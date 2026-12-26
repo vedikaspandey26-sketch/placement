@@ -1,9 +1,13 @@
 import logging
+from fastapi.encoders import jsonable_encoder
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from app.config import get_settings
 from app.db.database import Base, engine
 from app.db import models  # noqa: F401 - ensure models are registered
+from app.middleware import RateLimitMiddleware, RequestLoggingMiddleware
 from app.api import (
     routes_auth,
     routes_profile,
@@ -29,16 +33,43 @@ app = FastAPI(
 )
 
 app.add_middleware(
+    RateLimitMiddleware,
+    window_seconds=settings.rate_limit_window_seconds,
+    auth_limit=settings.auth_rate_limit_max,
+)
+app.add_middleware(RequestLoggingMiddleware)
+app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
-        settings.next_public_api_url,
+        settings.frontend_origin,
     ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(Exception)
+async def handle_unexpected_error(request, exc: Exception):
+    request_id = getattr(request.state, "request_id", "unknown")
+    logger.exception("Unhandled request error request_id=%s", request_id)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "An unexpected server error occurred.", "request_id": request_id},
+    )
+
+
+@app.exception_handler(RequestValidationError)
+async def handle_validation_error(request, exc: RequestValidationError):
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": jsonable_encoder(exc.errors()),
+            "request_id": getattr(request.state, "request_id", "unknown"),
+        },
+    )
 
 
 @app.on_event("startup")

@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState } from "react";
-import { Menu, X, Hexagon } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { LogOut, Menu, X, Hexagon } from "lucide-react";
+import { ApiError, api, clearToken, getToken } from "@/lib/api";
+import { useToast } from "@/components/ToastProvider";
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard" },
@@ -14,7 +16,41 @@ const navItems = [
 
 export function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [name, setName] = useState<string | null>(null);
+  const { notify } = useToast();
+
+  useEffect(() => {
+    if (!getToken()) {
+      setName(null);
+      return;
+    }
+    let active = true;
+    api.get<{ name?: string }>("/api/auth/me")
+      .then((user) => {
+        if (active) setName(user.name || "Account");
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setName(null);
+        const isPrivateRoute = navItems.some((item) => pathname === item.href || pathname?.startsWith(`${item.href}/`));
+        if (!isPrivateRoute && !(error instanceof ApiError && error.status === 401)) {
+          notify("error", error instanceof Error ? error.message : "Could not load account details.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [notify, pathname]);
+
+  const signOut = () => {
+    clearToken();
+    setName(null);
+    setOpen(false);
+    notify("success", "You’ve signed out.");
+    router.push("/");
+  };
 
   const isActive = (href: string) => {
     if (href === "/dashboard") return pathname === "/dashboard";
@@ -57,15 +93,27 @@ export function Navbar() {
           </nav>
 
           <div className="hidden items-center gap-3 md:flex">
-            <Link
-              href="/onboarding"
-              className="text-sm font-medium text-text-secondary hover:text-text-primary transition-colors"
-            >
-              Sign in
-            </Link>
-            <Link href="/onboarding" className="btn-primary !py-2 !px-4">
-              Get started
-            </Link>
+            {name ? (
+              <>
+                <span className="max-w-36 truncate text-sm text-text-secondary">{name}</span>
+                <button type="button" onClick={signOut} className="btn-secondary !px-3 !py-2 text-xs">
+                  <LogOut size={14} />
+                  Sign out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link
+                  href="/login"
+                  className="text-sm font-medium text-text-secondary transition-colors hover:text-text-primary"
+                >
+                  Sign in
+                </Link>
+                <Link href="/signup" className="btn-primary !px-4 !py-2">
+                  Create account
+                </Link>
+              </>
+            )}
           </div>
 
           <button
@@ -101,12 +149,21 @@ export function Navbar() {
               );
             })}
             <div className="mt-3 flex gap-2 px-1">
-              <Link href="/onboarding" onClick={() => setOpen(false)} className="btn-secondary flex-1">
-                Sign in
-              </Link>
-              <Link href="/onboarding" onClick={() => setOpen(false)} className="btn-primary flex-1">
-                Get started
-              </Link>
+              {name ? (
+                <button type="button" onClick={signOut} className="btn-secondary flex-1">
+                  <LogOut size={15} />
+                  Sign out
+                </button>
+              ) : (
+                <>
+                  <Link href="/login" onClick={() => setOpen(false)} className="btn-secondary flex-1">
+                    Sign in
+                  </Link>
+                  <Link href="/signup" onClick={() => setOpen(false)} className="btn-primary flex-1">
+                    Sign up
+                  </Link>
+                </>
+              )}
             </div>
           </nav>
         </div>

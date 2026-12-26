@@ -20,6 +20,7 @@ import { api } from "@/lib/api";
 import { easeOutProfessional } from "@/lib/motion";
 import ScoreCard, { type InterviewScores } from "@/components/ScoreCard";
 import { Toast, type ToastTone } from "@/components/Toast";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
 
 type InterviewType = "dsa" | "system_design" | "behavioral";
 
@@ -145,6 +146,7 @@ export default function InterviewPage() {
   const progressPct = Math.min(100, Math.round((questionCount / MAX_QUESTIONS) * 100));
 
   return (
+    <ProtectedRoute>
     <main className="section-container py-10">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -367,5 +369,6 @@ export default function InterviewPage() {
         </div>
       ) : null}
     </main>
+    </ProtectedRoute>
   );
 }

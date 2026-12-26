@@ -31,6 +31,7 @@ import { API_BASE, api } from "@/lib/api";
 import { easeOutProfessional, staggerContainer, staggerItem } from "@/lib/motion";
 import SkillRadar, { type SkillRadarDatum } from "@/components/SkillRadar";
 import StatCard from "@/components/StatCard";
+import { useToast } from "@/components/ToastProvider";
 
 type Severity = "critical" | "moderate" | "strong";
 type GapItem = {
@@ -114,6 +115,7 @@ function SeverityBadge({ severity }: { severity: Severity }) {
 
 export default function DashboardContent() {
   const reduceMotion = useReducedMotion();
+  const { notify } = useToast();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
@@ -139,8 +141,8 @@ export default function DashboardContent() {
       setMe(identity);
       const [gapData, companyList, reportData] = await Promise.all([
         api.get<GapResponse>(`/api/gap/${identity.id}`),
-        api.get<CompanyOut[]>("/api/companies").catch(() => [] as CompanyOut[]),
-        api.get<ReportOut>(`/api/report/${identity.id}`).catch(() => null),
+        api.get<CompanyOut[]>("/api/companies"),
+        api.get<ReportOut>(`/api/report/${identity.id}`),
       ]);
       setGap(gapData);
       setCompanies(companyList);
@@ -151,11 +153,13 @@ export default function DashboardContent() {
         .filter((id): id is number => id !== undefined);
       setSelectedIds(matched.length ? matched : companyList.slice(0, 3).map((c) => c.id));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load your dashboard.");
+      const message = e instanceof Error ? e.message : "Could not load your dashboard.";
+      setError(message);
+      notify("error", message);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [notify]);
 
   useEffect(() => {
     void load();
@@ -171,8 +175,11 @@ export default function DashboardContent() {
         company_ids: ids,
       });
       setGap(updated);
+      notify("success", "Your skill-gap analysis is up to date.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not recompute your gap analysis.");
+      const message = e instanceof Error ? e.message : "Could not recompute your gap analysis.";
+      setError(message);
+      notify("error", message);
     } finally {
       setRecomputing(false);
     }
@@ -188,8 +195,11 @@ export default function DashboardContent() {
     try {
       const fresh = await api.post<ReportOut>(`/api/report/weekly/${me.id}`);
       setReport(fresh);
+      notify("success", "Your weekly report is ready.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not generate weekly report.");
+      const message = e instanceof Error ? e.message : "Could not generate weekly report.";
+      setError(message);
+      notify("error", message);
     } finally {
       setReportLoading(false);
     }
@@ -200,8 +210,11 @@ export default function DashboardContent() {
     try {
       const preview = await api.post<EmailPreview>(`/api/report/${me.id}/email-preview`);
       setEmailPreview((prev) => (prev ? null : preview));
+      notify("success", "Weekly email digest preview is ready.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load email preview.");
+      const message = e instanceof Error ? e.message : "Could not load email preview.";
+      setError(message);
+      notify("error", message);
     }
   };
 
@@ -209,6 +222,7 @@ export default function DashboardContent() {
     event.preventDefault();
     if (!customName.trim() || !customDescription.trim()) {
       setCustomMessage("Enter both a company name and a job description.");
+      notify("error", "Enter both a company name and a job description.");
       return;
     }
     setCustomSaving(true);
@@ -227,8 +241,11 @@ export default function DashboardContent() {
       setCustomMessage(
         `${created.name} stored (${created.chunks_stored} embedded chunks). It is now selected for gap analysis — click "Recompute analysis" to update your radar.`,
       );
+      notify("success", `${created.name} was added to your company requirements.`);
     } catch (e) {
-      setCustomMessage(e instanceof Error ? e.message : "Could not store the custom job description.");
+      const message = e instanceof Error ? e.message : "Could not store the custom job description.";
+      setCustomMessage(message);
+      notify("error", message);
     } finally {
       setCustomSaving(false);
     }

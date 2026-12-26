@@ -102,6 +102,15 @@ export default function SkillRadar({ data, readiness }: SkillRadarProps) {
             <PolarGrid stroke="var(--border-strong)" strokeDasharray="3 3" />
             <PolarAngleAxis
               dataKey="skill"
+              tickFormatter={(skill: string) =>
+                skill === "Data Structures & Algorithms"
+                  ? "DSA"
+                  : skill === "Communication"
+                    ? "Comms"
+                    : skill.length > 14
+                      ? `${skill.slice(0, 12)}…`
+                      : skill
+              }
               tick={{ fill: "var(--text-secondary)", fontSize: 11 }}
               tickLine={false}
             />

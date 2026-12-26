@@ -8,10 +8,47 @@ export function getToken(): string | null {
 export function setToken(token: string): void {
   if (typeof window !== "undefined") {
     localStorage.setItem("pm_token", token);
+    document.cookie = `pm_token=${encodeURIComponent(token)}; Path=/; Max-Age=604800; SameSite=Lax${
+      window.location.protocol === "https:" ? "; Secure" : ""
+    }`;
+  }
+}
+
+export function clearToken(): void {
+  if (typeof window !== "undefined") {
+    localStorage.removeItem("pm_token");
+    document.cookie = "pm_token=; Path=/; Max-Age=0; SameSite=Lax";
   }
 }
 
 type RequestOptions = RequestInit & { json?: unknown };
+
+function responseErrorMessage(data: unknown, status: number, prefix = "Request failed"): string {
+  if (!data || typeof data !== "object" || !("detail" in data)) {
+    return `${prefix} (${status})`;
+  }
+
+  const detail: unknown = data.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => {
+        if (!item || typeof item !== "object" || !("msg" in item)) return "";
+        const message = typeof item.msg === "string" ? item.msg : "";
+        const rawLocation: unknown = "loc" in item ? item.loc : null;
+        const location =
+          Array.isArray(rawLocation)
+            ? rawLocation.filter(
+                (part: unknown): part is string | number => typeof part === "string" || typeof part === "number"
+              )
+            : [];
+        return location.length ? `${location.join(".")}: ${message}` : message;
+      })
+      .filter(Boolean);
+    if (messages.length) return messages.join("; ");
+  }
+  return `${prefix} (${status})`;
+}
 
 export class ApiError extends Error {
   status: number;
@@ -46,13 +83,19 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   });
 
   const contentType = res.headers.get("content-type") || "";
-  const data = contentType.includes("application/json") ? await res.json().catch(() => null) : await res.text();
+  let data: unknown;
+  if (contentType.includes("application/json")) {
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
+  } else {
+    data = await res.text();
+  }
 
   if (!res.ok) {
-    const message = (data && typeof data === "object" && "detail" in data && typeof (data as any).detail === "string")
-      ? (data as any).detail
-      : `Request failed (${res.status})`;
-    throw new ApiError(message, res.status, data);
+    throw new ApiError(responseErrorMessage(data, res.status), res.status, data);
   }
 
   return data as T;
@@ -72,10 +115,14 @@ export const api = {
       if (token) headers["Authorization"] = `Bearer ${token}`;
     }
     const res = await fetch(url, { method: "POST", body: formData, headers });
-    const data = await res.json().catch(() => null);
+    let data: unknown;
+    try {
+      data = await res.json();
+    } catch {
+      data = null;
+    }
     if (!res.ok) {
-      const message = data?.detail || `Upload failed (${res.status})`;
-      throw new ApiError(message, res.status, data);
+      throw new ApiError(responseErrorMessage(data, res.status, "Upload failed"), res.status, data);
     }
     return data as T;
   },

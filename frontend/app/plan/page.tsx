@@ -19,6 +19,7 @@ import { easeOutProfessional } from "@/lib/motion";
 import ProgressTracker from "@/components/ProgressTracker";
 import TaskCard, { type PlanTask } from "@/components/TaskCard";
 import { Toast, type ToastTone } from "@/components/Toast";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
 
 type QuizQuestion = {
   id: string;
@@ -246,6 +247,7 @@ export default function PlanPage() {
   }, [plan, selectedDay]);
 
   return (
+    <ProtectedRoute>
     <main className="section-container py-10">
       <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
@@ -532,5 +534,6 @@ export default function PlanPage() {
         </div>
       ) : null}
     </main>
+    </ProtectedRoute>
   );
 }

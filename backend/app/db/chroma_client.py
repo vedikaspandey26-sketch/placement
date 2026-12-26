@@ -15,11 +15,20 @@ def get_chroma_client() -> chromadb.ClientAPI:
     if _client is None:
         settings = get_settings()
         try:
-            _client = chromadb.PersistentClient(
-                path=settings.chroma_persist_dir,
-                settings=ChromaSettings(anonymized_telemetry=False),
-            )
-            logger.info("ChromaDB persistent client initialized at %s", settings.chroma_persist_dir)
+            if settings.chroma_host.strip():
+                _client = chromadb.HttpClient(
+                    host=settings.chroma_host,
+                    port=settings.chroma_port,
+                    ssl=settings.chroma_ssl,
+                    settings=ChromaSettings(anonymized_telemetry=False),
+                )
+                logger.info("ChromaDB HTTP client connected to %s:%s", settings.chroma_host, settings.chroma_port)
+            else:
+                _client = chromadb.PersistentClient(
+                    path=settings.chroma_persist_dir,
+                    settings=ChromaSettings(anonymized_telemetry=False),
+                )
+                logger.info("ChromaDB persistent client initialized at %s", settings.chroma_persist_dir)
         except Exception as e:
             logger.warning("Falling back to in-memory ChromaDB: %s", e)
             _client = chromadb.Client(ChromaSettings(anonymized_telemetry=False))
