@@ -19,10 +19,16 @@ def _build_context(db: Session, user: models.User) -> str:
     plan = plan_service.get_plan_for_user(db, user.id)
     plan_out = plan_service.serialize_plan(db, plan) if plan else None
     interviews = interview_service.list_interviews(db, user.id)
+    profile = user.profile_data or {}
+    resume = profile.get("resume") or {}
 
     parts = [
         f"Candidate: {user.name or 'Candidate'}",
         f"Target companies: {', '.join(gap_resp.companies) if gap_resp and gap_resp.companies else 'Not specified'}",
+        f"Target roles: {json.dumps(profile.get('target_roles') or [], ensure_ascii=False)}",
+        f"Profile skills: {json.dumps(resume.get('skills') or [], ensure_ascii=False)}",
+        f"Profile summary: {(resume.get('raw_summary') or user.resume_text or 'Not provided')[:1200]}",
+        f"Self-assessment: {json.dumps(profile.get('self_assessment') or {}, ensure_ascii=False)}",
         f"Overall readiness: {gap_resp.overall_readiness if gap_resp else 0}%",
         f"Top gaps: {json.dumps([g.model_dump() for g in (gap_resp.gaps[:4] if gap_resp else [])], ensure_ascii=False)}",
     ]

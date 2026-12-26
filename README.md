@@ -4,7 +4,7 @@
 
 PlaceMentor is an AI-powered campus placement and skill-gap mentor. It helps students understand where they stand against target companies, generates a focused 7-day preparation plan, and supports practice through mock interviews and an AI mentor.
 
-## Status: Phase 3 complete (Company Requirements + Skill Gap)
+## Status: Phases 1–6 complete (through Weekly Reporting + Chat Mentor)
 
 ### Phase 1 — Foundation + Design System
 - FastAPI backend scaffolded with health endpoint and DB/Chroma initialization
@@ -33,6 +33,14 @@ PlaceMentor is an AI-powered campus placement and skill-gap mentor. It helps stu
 - `gap_service.compute_gap(user_id, company_ids)` semantically retrieves company requirements from ChromaDB, compares them to the saved profile via Gemini structured JSON (`response_mime_type=application/json`, `response_schema`, Pydantic validation), and persists `SkillGap` rows with severity `critical` / `moderate` / `strong` plus a `GapAnalysis` summary.
 - `GET /api/gap/{user_id}` computes and returns real gaps on demand when a profile and target companies exist (the Phase 1 baseline stub is gone); `POST /api/gap/compute` supports recomputation against selected companies.
 - `/dashboard` renders a custom Recharts `SkillRadar` (muted blue, animated entrance, tooltip, center readiness %), animated stat cards, severity indicators, the AI-generated gap explanation, and the company selection / custom-JD form.
+
+### Phase 6 — Weekly Reporting + Chat Mentor + Integrations
+- `POST /api/report/weekly/{user_id}` aggregates current-plan task completion, skill progress and remaining gaps, and completed mock-interview score trends into a persisted weekly report. Gemini generates a Pydantic-validated JSON narrative; a clear local summary is used when Gemini is unavailable.
+- `/api/report/{user_id}/email-preview` formats an optional weekly email digest. Gmail sending/OAuth is not implemented; the application provides a copyable preview and reports whether OAuth client credentials are configured.
+- `/api/report/{user_id}/calendar.ics` exports the current 7-day plan as an iCalendar file. Calendar OAuth is optional; the `.ics` download remains available without it.
+- `POST /api/chat` routes messages through a LangGraph intent router for replanning, adding a target company/JD, starting a mock interview, or explaining a concept. The mentor context includes saved profile skills and summary, roles and target companies, self-assessment, skill gaps, plan progress, and recent interview state.
+- `/chat` keeps recent conversation history in browser storage, displays typing and incremental reply indicators, and surfaces request errors. `/dashboard` includes weekly completion and skill cards, an interview-score trend, and the AI narrative.
+- Gemini calls use JSON-mode structured outputs validated against Pydantic models. Gemini, YouTube, Gmail, and Calendar unavailability have local response or download-preview fallbacks.
 
 ## Design direction
 
@@ -140,6 +148,11 @@ Frontend runs on `http://localhost:3000`.
 - `POST /api/gap/compute` – recompute gaps for selected company IDs
 - `GET /api/plan/{user_id}` – returns plan when available (Phase 4)
 - `POST /api/plan/task/{task_id}/toggle` – toggle task completion
+- `POST /api/report/weekly/{user_id}` – generate and persist a weekly progress report
+- `GET /api/report/{user_id}` – return the latest weekly report
+- `POST /api/report/{user_id}/email-preview` – format the weekly digest for email or copy
+- `GET /api/report/{user_id}/calendar.ics` – download the current plan as an iCalendar file
+- `POST /api/chat` – route a context-aware mentor message and return a reply/actions
 
 ### 4) Seed company knowledge base
 
@@ -174,11 +187,8 @@ See `.env.example` for the full list. Key variables:
 - `AuroraBackdrop.tsx` is kept as a minimal, non-colorful backdrop component to satisfy structure without violating the professional theme.
 - Guest JWT sessions are used in onboarding until the Phase 7 login/signup UI and route protection are added.
 
-## Next phases
+## Next phase
 
-- **Phase 4**: LangGraph planner, 7-day plan generation, verification/replan, plan UI
-- **Phase 5**: Mock interview agent and scoring UI
-- **Phase 6**: Weekly report, AI chat mentor, integrations
 - **Phase 7**: Auth UI/route protection, polish, tests, docker-compose, QA
 
 ## Development commands

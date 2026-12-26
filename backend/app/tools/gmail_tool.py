@@ -13,7 +13,7 @@ def gmail_integration_status() -> dict[str, bool | str]:
     )
     return {
         "gmail_configured": configured,
-        "mode": "oauth" if configured else "digest_preview",
+        "mode": "digest_preview",
     }
 
 

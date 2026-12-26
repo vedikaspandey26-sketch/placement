@@ -680,23 +680,23 @@ export default function DashboardContent() {
                           }))}
                         >
                           <CartesianGrid stroke="rgba(190, 211, 232, 0.1)" strokeDasharray="3 3" />
-                          <XAxis dataKey="name" tick={{ fill: "#8295AB", fontSize: 11 }} />
-                          <YAxis domain={[0, 10]} tick={{ fill: "#8295AB", fontSize: 11 }} />
+                          <XAxis dataKey="name" tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
+                          <YAxis domain={[0, 10]} tick={{ fill: "var(--text-muted)", fontSize: 11 }} />
                           <Tooltip
                             contentStyle={{
-                              backgroundColor: "#10243B",
+                              backgroundColor: "var(--bg-elevated)",
                               border: "1px solid rgba(190, 211, 232, 0.24)",
                               borderRadius: "10px",
-                              color: "#F5F8FC",
+                              color: "var(--text-primary)",
                               fontSize: "12px",
                             }}
                           />
                           <Line
                             type="monotone"
                             dataKey="score"
-                            stroke="#6F9FD1"
+                            stroke="var(--accent-secondary)"
                             strokeWidth={2.5}
-                            dot={{ r: 4, fill: "#A8C7E8" }}
+                            dot={{ r: 4, fill: "var(--accent-light)" }}
                           />
                         </LineChart>
                       </ResponsiveContainer>
@@ -716,7 +716,9 @@ export default function DashboardContent() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-semibold text-text-primary">{emailPreview.subject}</p>
                 <span className="badge border-border-subtle bg-bg-elevated text-text-muted">
-                  {emailPreview.gmail_configured ? "Gmail OAuth ready" : "Digest preview (Gmail not configured)"}
+                  {emailPreview.gmail_configured
+                    ? "Gmail credentials set · preview only"
+                    : "Digest preview (Gmail not configured)"}
                 </span>
               </div>
               <pre className="mt-3 whitespace-pre-wrap font-sans leading-5 text-text-secondary">

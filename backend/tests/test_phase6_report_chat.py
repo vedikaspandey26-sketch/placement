@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 from app.db import models
 from app.db.database import Base, get_db
 from app.main import app
-from app.services import company_service
+from app.services import chat_service, company_service
 
 
 @pytest.fixture
@@ -90,6 +90,28 @@ def _seed_user_with_data(db) -> models.User:
     return user
 
 
+def test_chat_context_includes_profile_and_goals():
+    user = models.User(
+        id=42,
+        name="Meera Iyer",
+        profile_data={
+            "resume": {"skills": ["Python", "SQL"], "raw_summary": "Final year CS student."},
+            "self_assessment": {"dsa": 6},
+            "target_roles": ["Backend Engineer"],
+            "target_companies": ["Stripe"],
+        },
+    )
+    with patch("app.services.chat_service.gap_service.get_gap_for_user", return_value=None), \
+         patch("app.services.chat_service.plan_service.get_plan_for_user", return_value=None), \
+         patch("app.services.chat_service.interview_service.list_interviews", return_value=[]):
+        context = chat_service._build_context(None, user)
+
+    assert "Backend Engineer" in context
+    assert "Python" in context
+    assert "Final year CS student." in context
+    assert '"dsa": 6' in context
+
+
 def test_weekly_report_calendar_and_email_preview(client, ephemeral_chroma):
     api_client, db = client
     user = _seed_user_with_data(db)
@@ -133,6 +155,7 @@ def test_weekly_report_calendar_and_email_preview(client, ephemeral_chroma):
         assert email_resp.status_code == 200
         assert email_resp.json()["to"] == "phase6@example.com"
         assert "50%" in email_resp.json()["subject"]
+        assert email_resp.json()["mode"] == "digest_preview"
 
 
 def test_chat_router_explain_and_start_interview(client, ephemeral_chroma):
