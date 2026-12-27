@@ -37,19 +37,21 @@ app.add_middleware(
     window_seconds=settings.rate_limit_window_seconds,
     auth_limit=settings.auth_rate_limit_max,
 )
-app.add_middleware(RequestLoggingMiddleware)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         settings.frontend_origin,
+        "https://feeding-meal-limitation-accuracy.trycloudflare.com",
+        "https://surrey-introduce-coal-airports.trycloudflare.com",
     ],
+    allow_origin_regex=r"https://.*\.trycloudflare\.com",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
 
 @app.exception_handler(Exception)
 async def handle_unexpected_error(request, exc: Exception):
