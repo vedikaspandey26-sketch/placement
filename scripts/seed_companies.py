@@ -1,4 +1,4 @@
-"""Seed Amazon, Google, Microsoft, TCS, and Infosys into SQL + ChromaDB.
+"""Seed the 20 default target companies into SQL + ChromaDB.
 
 Run from the repository root:
     cd backend && source .venv/bin/activate && cd .. && python scripts/seed_companies.py
@@ -21,6 +21,7 @@ from app.services.company_service import (  # noqa: E402
 
 
 def main() -> None:
+    assert len(SEED_COMPANIES) == 20, f"Expected 20 seed companies, found {len(SEED_COMPANIES)}"
     Base.metadata.create_all(bind=engine)
     with SessionLocal() as db:
         results = seed_default_companies(db)

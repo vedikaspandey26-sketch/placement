@@ -66,7 +66,28 @@ const steps = [
   { id: 3, title: "Goals", description: "Targets & assessment" },
 ];
 
-const TARGET_COMPANIES = ["Amazon", "Google", "Microsoft", "TCS", "Infosys"];
+const TARGET_COMPANIES = [
+  "Amazon",
+  "Google",
+  "Microsoft",
+  "TCS",
+  "Infosys",
+  "Flipkart",
+  "Adobe",
+  "Uber",
+  "Salesforce",
+  "Goldman Sachs",
+  "Atlassian",
+  "Stripe",
+  "PayPal",
+  "Oracle",
+  "IBM",
+  "Samsung",
+  "Intel",
+  "Qualcomm",
+  "Netflix",
+  "Meta",
+];
 const HANDLE_PATTERN = /^[A-Za-z0-9_-]{1,39}$/;
 
 export default function OnboardingPage() {

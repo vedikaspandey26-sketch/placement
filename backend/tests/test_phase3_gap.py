@@ -48,10 +48,12 @@ def ephemeral_chroma():
 def test_seed_companies_and_custom_jd(client, ephemeral_chroma):
     _, db = client
     seeded = company_service.seed_default_companies(db)
-    assert {c.name for c, _ in seeded} == {"Amazon", "Google", "Microsoft", "TCS", "Infosys"}
+    expected_names = {company["name"] for company in company_service.SEED_COMPANIES}
+    assert len(seeded) == 20
+    assert {c.name for c, _ in seeded} == expected_names
     assert ephemeral_chroma.count() == sum(n for _, n in seeded) >= 15
     stored_ids = {m["company_id"] for m in ephemeral_chroma.get(include=["metadatas"])["metadatas"] or []}
-    assert len(stored_ids) == 5
+    assert len(stored_ids) == 20
 
     # Idempotent re-seed keeps exactly the same chunk count
     company_service.seed_default_companies(db)
@@ -59,7 +61,7 @@ def test_seed_companies_and_custom_jd(client, ephemeral_chroma):
     before = ephemeral_chroma.count()
 
     custom = {
-        "name": "Atlassian",
+        "name": "Custom Test Co",
         "role": "Backend Engineer",
         "description": "Build Java REST APIs, distributed services, and data pipelines with strong testing and ownership.",
         "requirements": {"core_skills": ["Java", "System Design", "SQL", "REST APIs"], "minimum_bar": "Production internship or project."},
@@ -68,16 +70,16 @@ def test_seed_companies_and_custom_jd(client, ephemeral_chroma):
     resp = client[0].post("/api/company/add-custom", json=custom)
     assert resp.status_code == 200, resp.text
     data = resp.json()
-    assert data["name"] == "Atlassian"
+    assert data["name"] == "Custom Test Co"
     assert data["is_custom"] is True
     assert data["chunks_stored"] >= 1
     assert ephemeral_chroma.count() > before
-    saved = db.query(models.Company).filter(models.Company.name == "Atlassian").first()
+    saved = db.query(models.Company).filter(models.Company.name == "Custom Test Co").first()
     assert saved is not None and saved.is_custom is True
 
     listing = client[0].get("/api/companies")
     assert listing.status_code == 200
-    assert len(listing.json()) == 6
+    assert len(listing.json()) == 21
 
 
 def test_chunking_respects_overlap():
