@@ -7,16 +7,24 @@ import {
   AlertTriangle,
   ArrowRight,
   Calendar,
+  CalendarDays,
   CheckCircle2,
   Clock3,
   FilePlus2,
+  Globe2,
+  GraduationCap,
+  LayoutDashboard,
   Layers3,
   Mail,
+  Menu,
+  Mic,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Target,
   TrendingUp,
+  UserRound,
+  X,
 } from "lucide-react";
 import {
   CartesianGrid,
@@ -27,9 +35,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { API_BASE, api } from "@/lib/api";
-import { easeOutProfessional, staggerContainer, staggerItem } from "@/lib/motion";
-import SkillRadar, { type SkillRadarDatum } from "@/components/SkillRadar";
+import { API_BASE, ApiError, api } from "@/lib/api";
+import { easeOutProfessional } from "@/lib/motion";
 import StatCard from "@/components/StatCard";
 import { useToast } from "@/components/ToastProvider";
 
@@ -57,6 +64,21 @@ type CompanyOut = {
   chunks_stored: number;
 };
 type Me = { id: number; name?: string; email?: string };
+type PlanTaskSnapshot = {
+  id: number;
+  day: number;
+  title: string;
+  est_minutes: number;
+  is_done: boolean;
+};
+type PlanSnapshot = {
+  id: number;
+  week_start: string;
+  status: string;
+  tasks: PlanTaskSnapshot[];
+  tasks_completed: number;
+  tasks_total: number;
+};
 type InterviewTrendPoint = {
   id: number;
   type: string;
@@ -83,35 +105,20 @@ type EmailPreview = {
   mode: string;
 };
 
-const SEVERITY_META: Record<Severity, { label: string; color: string; border: string }> = {
+const SEVERITY_META: Record<Severity, { label: string; color: string }> = {
   critical: {
-    label: "Critical",
+    label: "High gap",
     color: "var(--accent-danger)",
-    border: "rgba(216, 121, 121, 0.35)",
   },
   moderate: {
     label: "Moderate",
     color: "var(--accent-warning)",
-    border: "rgba(213, 173, 98, 0.35)",
   },
   strong: {
-    label: "Strong",
+    label: "On track",
     color: "var(--accent-success)",
-    border: "rgba(100, 181, 138, 0.35)",
   },
 };
-
-function SeverityBadge({ severity }: { severity: Severity }) {
-  const meta = SEVERITY_META[severity];
-  return (
-    <span
-      className="badge"
-      style={{ color: meta.color, borderColor: meta.border, backgroundColor: "var(--bg-secondary)" }}
-    >
-      {meta.label}
-    </span>
-  );
-}
 
 export default function DashboardContent() {
   const reduceMotion = useReducedMotion();
@@ -132,6 +139,9 @@ export default function DashboardContent() {
   const [report, setReport] = useState<ReportOut | null>(null);
   const [reportLoading, setReportLoading] = useState(false);
   const [emailPreview, setEmailPreview] = useState<EmailPreview | null>(null);
+  const [roadmap, setRoadmap] = useState<PlanSnapshot | null>(null);
+  const [skillFilter, setSkillFilter] = useState<"all" | "focus">("all");
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -139,14 +149,22 @@ export default function DashboardContent() {
     try {
       const identity = await api.get<Me>("/api/auth/me");
       setMe(identity);
-      const [gapData, companyList, reportData] = await Promise.all([
+      const [gapData, companyList, reportData, planData] = await Promise.all([
         api.get<GapResponse>(`/api/gap/${identity.id}`),
         api.get<CompanyOut[]>("/api/companies"),
-        api.get<ReportOut>(`/api/report/${identity.id}`),
+        api.get<ReportOut>(`/api/report/${identity.id}`).catch((e: unknown) => {
+          if (e instanceof ApiError && e.status === 404) return null;
+          throw e;
+        }),
+        api.get<PlanSnapshot>(`/api/plan/${identity.id}`).catch((e: unknown) => {
+          if (e instanceof ApiError && e.status === 404) return null;
+          throw e;
+        }),
       ]);
       setGap(gapData);
       setCompanies(companyList);
       setReport(reportData);
+      setRoadmap(planData);
       const byName = new Map(companyList.map((c) => [c.name.toLowerCase(), c.id]));
       const matched = gapData.companies
         .map((name) => byName.get(name.toLowerCase()))
@@ -251,222 +269,354 @@ export default function DashboardContent() {
     }
   };
 
-  const radarData: SkillRadarDatum[] = (gap?.gaps || []).map((g) => ({
-    skill: g.skill,
-    proficiency: g.proficiency,
-    severity: g.severity,
-    reason: g.reason,
-  }));
   const criticalCount = gap?.gaps.filter((g) => g.severity === "critical").length ?? 0;
-  const moderateCount = gap?.gaps.filter((g) => g.severity === "moderate").length ?? 0;
-  const strongCount = gap?.gaps.filter((g) => g.severity === "strong").length ?? 0;
-  const priorityGaps = (gap?.gaps || []).slice(0, 4);
+  const focusGaps = (gap?.gaps || []).filter((item) => item.severity !== "strong");
+  const visibleGaps = skillFilter === "focus" ? focusGaps : gap?.gaps || [];
+  const nextTaskDay = roadmap?.tasks.find((task) => !task.is_done)?.day;
+  const roadmapDays = Array.from({ length: 7 }, (_, index) => {
+    const day = index + 1;
+    const tasks = roadmap?.tasks.filter((task) => task.day === day) || [];
+    return {
+      day,
+      tasks,
+      complete: tasks.length > 0 && tasks.every((task) => task.is_done),
+      minutes: tasks.reduce((total, task) => total + task.est_minutes, 0),
+      title: tasks[0]?.title.split(":")[0] || "No task scheduled",
+    };
+  });
+  const roadmapEnd = roadmap
+    ? new Date(new Date(`${roadmap.week_start}T00:00:00`).getTime() + 6 * 24 * 60 * 60 * 1000)
+    : null;
+  const roadmapRange = roadmap
+    ? `${new Date(`${roadmap.week_start}T00:00:00`).toLocaleDateString("en", { month: "short", day: "numeric" })} – ${roadmapEnd?.toLocaleDateString("en", { month: "short", day: "numeric" })}`
+    : "Generate a plan to see your week";
+  const profileInitials = me?.name
+    ?.split(/\s+/)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase() || "PM";
 
   return (
-    <main className="section-container py-10">
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <p className="text-sm font-medium text-accent-secondary">Dashboard</p>
-          <h1 className="mt-1 text-3xl font-semibold tracking-tight text-text-primary">
-            {me?.name ? `${me.name.split(" ")[0]}'s placement readiness` : "Your placement readiness"}
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm leading-6 text-text-secondary">
-            {gap?.companies?.length
-              ? `Computed against ${gap.companies.join(", ")} using your resume, self-assessment, and coding activity.`
-              : "Your personalized skill gaps and readiness radar, grounded in real company requirements."}
-          </p>
-        </div>
-        {gap?.gaps.length ? (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <Link href="/plan" className="btn-primary">
-              My 7-day plan
-              <ArrowRight size={15} />
-            </Link>
-            <button
-              type="button"
-              onClick={() => void recompute()}
-              disabled={recomputing || selectedIds.length === 0}
-              className="btn-secondary disabled:opacity-60"
-            >
-              <RefreshCw size={15} className={recomputing ? "animate-spin" : ""} />
-              {recomputing ? "Analyzing…" : "Recompute analysis"}
-            </button>
-          </div>
-        ) : null}
-      </div>
-
-      {error ? (
-        <div
-          className="mb-6 flex items-center gap-3 rounded-card border px-4 py-3 text-sm text-accent-danger"
-          style={{ borderColor: "rgba(216, 121, 121, 0.4)", backgroundColor: "var(--bg-elevated)" }}
-        >
-          <AlertTriangle size={16} />
-          <span>{error}</span>
-          {!me ? <Link href="/onboarding" className="ml-auto underline">Complete onboarding</Link> : null}
-        </div>
-      ) : null}
-
-      {loading ? (
-        <div className="space-y-6" aria-label="Loading dashboard">
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="surface-card p-5">
-                <div className="skeleton h-4 w-24" />
-                <div className="skeleton mt-4 h-8 w-20" />
-                <div className="skeleton mt-3 h-3 w-32" />
-              </div>
-            ))}
-          </div>
-          <div className="grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <div className="surface-card h-[420px] p-6"><div className="skeleton h-full w-full" /></div>
-            <div className="surface-card h-[420px] p-6"><div className="skeleton h-full w-full" /></div>
-          </div>
-        </div>
-      ) : !gap?.gaps.length ? (
-        <div className="surface-card flex flex-col items-start gap-5 p-8 sm:p-10">
-          <div className="inline-flex h-12 w-12 items-center justify-center rounded-[12px] border border-border-strong bg-bg-secondary text-accent-secondary">
-            <Target size={22} />
-          </div>
-          <div>
-            <h2 className="text-xl font-semibold text-text-primary">No skill analysis yet</h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-text-secondary">
-              Add your resume, self-assessment, and target companies during onboarding to generate a real
-              AI-driven skill gap report against the company knowledge base.
-            </p>
-          </div>
-          <Link href="/onboarding" className="btn-primary">
-            Start onboarding
-            <ArrowRight size={15} />
+    <div className="min-h-screen bg-bg-base">
+      <div className="flex min-h-screen">
+        <aside className="hidden w-56 shrink-0 border-r border-border-subtle bg-bg-elevated lg:flex lg:flex-col">
+          <Link href="/" className="flex h-16 items-center gap-2.5 border-b border-border-subtle px-5">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-[11px] bg-accent-primary text-text-primary">
+              <GraduationCap size={19} />
+            </span>
+            <span className="text-sm font-semibold tracking-tight text-text-primary">PlaceMentor</span>
           </Link>
-        </div>
-      ) : (
-        <>
-          <motion.div
-            variants={staggerContainer}
-            initial={reduceMotion ? false : "hidden"}
-            animate="visible"
-            className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"
-          >
-            <motion.div variants={staggerItem}>
-              <StatCard
-                label="Overall readiness"
-                value={`${gap.overall_readiness}%`}
-                hint={`Average across ${gap.gaps.length} skill areas`}
-                icon={Target}
-              />
-            </motion.div>
-            <motion.div variants={staggerItem}>
-              <StatCard
-                label="Critical gaps"
-                value={criticalCount}
-                hint="Prioritize these first"
-                icon={AlertTriangle}
-              />
-            </motion.div>
-            <motion.div variants={staggerItem}>
-              <StatCard
-                label="Moderate gaps"
-                value={moderateCount}
-                hint="Build consistency here"
-                icon={TrendingUp}
-              />
-            </motion.div>
-            <motion.div variants={staggerItem}>
-              <StatCard
-                label="Strong areas"
-                value={strongCount}
-                hint="Maintain your edge"
-                icon={ShieldCheck}
-              />
-            </motion.div>
-          </motion.div>
-
-          <div className="mt-6 grid gap-4 lg:grid-cols-[1.1fr_0.9fr]">
-            <SkillRadar data={radarData} readiness={gap.overall_readiness} />
-
-            <motion.div
-              initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.1, ease: easeOutProfessional }}
-              className="surface-card flex flex-col p-5 sm:p-6"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-semibold text-text-primary">AI gap explanation</h2>
-                  <p className="mt-1 text-sm text-text-secondary">Where you stand and what to fix first.</p>
-                </div>
-                <span className="badge border-border-subtle bg-bg-secondary text-text-muted">
-                  {gap.method === "gemini" ? "Gemini" : "Local estimate"}
-                </span>
-              </div>
-              <p className="mt-5 text-sm leading-7 text-text-secondary">{gap.summary}</p>
-              {gap.companies.length ? (
-                <div className="mt-auto pt-5">
-                  <p className="text-xs font-medium uppercase tracking-wider text-text-muted">Target companies</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {gap.companies.map((name) => (
-                      <span key={name} className="badge border-border-strong bg-bg-secondary text-text-primary">
-                        {name}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </motion.div>
-          </div>
-
-          <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.16, ease: easeOutProfessional }}
-            className="surface-card mt-6 p-5 sm:p-6"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-text-primary">Top priorities</h2>
-                <p className="mt-1 text-sm text-text-secondary">
-                  Severity follows your current proficiency against each company bar.
-                </p>
-              </div>
-              <span className="badge border-border-subtle bg-bg-secondary text-text-muted">
-                Hover radar points for details
-              </span>
-            </div>
-            <div className="mt-5 grid gap-3 md:grid-cols-2">
-              {priorityGaps.map((item) => {
-                const meta = SEVERITY_META[item.severity];
+          <div className="px-4 pt-7">
+            <p className="px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted">Workspace</p>
+            <nav className="mt-3 space-y-1" aria-label="Workspace navigation">
+              {[
+                { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
+                { href: "/plan", label: "My Plan", icon: CalendarDays },
+                { href: "/interview", label: "Mock Interview", icon: Mic },
+                { href: "/chat", label: "AI Mentor", icon: Sparkles },
+                { href: "/onboarding", label: "Profile", icon: UserRound },
+              ].map(({ href, label, icon: Icon }) => {
+                const active = href === "/dashboard";
                 return (
-                  <div
-                    key={item.skill}
-                    className="rounded-[12px] border border-border-subtle bg-bg-secondary/40 p-4"
+                  <Link
+                    key={href}
+                    href={href}
+                    className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-xs font-medium transition-colors ${
+                      active
+                        ? "border-accent-primary/40 bg-bg-surface text-accent-light"
+                        : "border-transparent text-text-secondary hover:border-border-subtle hover:bg-bg-secondary hover:text-text-primary"
+                    }`}
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="text-sm font-medium text-text-primary">{item.skill}</p>
-                      <SeverityBadge severity={item.severity} />
-                    </div>
-                    <div className="mt-3 flex items-center gap-3">
-                      <div
-                        className="h-1.5 flex-1 overflow-hidden rounded-pill"
-                        style={{ backgroundColor: "var(--bg-surface)" }}
-                      >
-                        <motion.div
-                          initial={reduceMotion ? false : { width: 0 }}
-                          animate={{ width: `${item.proficiency}%` }}
-                          transition={{ duration: 0.7, ease: easeOutProfessional }}
-                          className="h-full rounded-pill"
-                          style={{ backgroundColor: meta.color }}
-                        />
-                      </div>
-                      <span className="font-mono text-xs text-text-primary">{item.proficiency}%</span>
-                    </div>
-                    <p className="mt-3 text-sm leading-6 text-text-secondary">{item.reason}</p>
-                  </div>
+                    <Icon size={15} />
+                    {label}
+                    {active ? <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent-light" /> : null}
+                  </Link>
                 );
               })}
+            </nav>
+          </div>
+          <div className="mt-auto p-4">
+            <div className="rounded-xl border border-border-subtle bg-bg-secondary p-3">
+              <ShieldCheck size={18} className="text-accent-success" />
+              <p className="mt-2 text-xs font-semibold text-text-primary">You’re in control</p>
+              <p className="mt-1 text-xs leading-5 text-text-muted">
+                Your practice and progress stay in this session.
+              </p>
             </div>
-          </motion.div>
-        </>
-      )}
+          </div>
+        </aside>
+
+        <div className="min-w-0 flex-1">
+          <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-border-subtle bg-bg-base px-4 sm:px-6 lg:px-7">
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMobileNavOpen((open) => !open)}
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-border-subtle text-text-secondary lg:hidden"
+                aria-label={mobileNavOpen ? "Close navigation" : "Open navigation"}
+                aria-expanded={mobileNavOpen}
+              >
+                {mobileNavOpen ? <X size={17} /> : <Menu size={17} />}
+              </button>
+              <p className="text-xs text-text-muted">Workspace <span className="px-1.5">›</span> <span className="text-text-primary">Dashboard</span></p>
+            </div>
+            <div className="flex items-center gap-2 sm:gap-3">
+              <span className="hidden items-center gap-2 rounded-pill border border-border-subtle bg-bg-secondary px-3 py-2 text-[11px] text-text-secondary sm:inline-flex">
+                <Target size={13} className="text-accent-secondary" />
+                Target companies
+                <span className="rounded-full bg-bg-surface px-1.5 py-0.5 font-mono text-text-primary">
+                  {gap?.companies.length ?? 0}
+                </span>
+              </span>
+              <span className="hidden items-center gap-1.5 rounded-pill border border-border-subtle bg-bg-secondary px-3 py-2 text-[11px] text-text-secondary md:inline-flex">
+                <Globe2 size={13} />
+                English
+              </span>
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border-strong bg-bg-surface text-[11px] font-semibold text-accent-light">
+                {profileInitials}
+              </span>
+            </div>
+          </header>
+
+          {mobileNavOpen ? (
+            <nav className="border-b border-border-subtle bg-bg-elevated p-3 lg:hidden" aria-label="Mobile workspace navigation">
+              {[
+                { href: "/dashboard", label: "Dashboard" },
+                { href: "/plan", label: "My Plan" },
+                { href: "/interview", label: "Mock Interview" },
+                { href: "/chat", label: "AI Mentor" },
+                { href: "/onboarding", label: "Profile" },
+              ].map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="block rounded-lg px-3 py-2.5 text-sm text-text-secondary hover:bg-bg-secondary hover:text-text-primary"
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+          ) : null}
+
+          <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 lg:px-7">
+            {error ? (
+              <div className="mb-5 flex items-center gap-3 rounded-xl border border-border-strong bg-bg-elevated px-4 py-3 text-sm text-accent-danger">
+                <AlertTriangle size={16} />
+                <span>{error}</span>
+                {!me ? <Link href="/onboarding" className="ml-auto underline">Complete onboarding</Link> : null}
+              </div>
+            ) : null}
+
+            {loading ? (
+              <div className="space-y-5" aria-label="Loading dashboard">
+                <div className="surface-card h-44 p-6"><div className="skeleton h-full w-full" /></div>
+                <div className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+                  <div className="surface-card h-[420px] p-6"><div className="skeleton h-full w-full" /></div>
+                  <div className="surface-card h-[420px] p-6"><div className="skeleton h-full w-full" /></div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <section className="relative overflow-hidden rounded-2xl border border-border-strong bg-bg-elevated p-6 sm:p-7 lg:p-8">
+                  <div className="pointer-events-none absolute -right-10 -top-24 h-80 w-80 rounded-full border border-border-subtle opacity-70" />
+                  <div className="pointer-events-none absolute -right-1 -top-16 h-64 w-64 rounded-full border border-border-subtle opacity-60" />
+                  <div className="pointer-events-none absolute right-8 top-4 h-52 w-52 rounded-full border border-dashed border-border-subtle opacity-60" />
+                  <div className="relative flex flex-col justify-between gap-8 sm:flex-row sm:items-center">
+                    <div className="max-w-2xl">
+                      <p className="inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.2em] text-accent-light">
+                        <span className="h-1.5 w-1.5 rounded-full bg-accent-light" />
+                        Career prep / overview
+                      </p>
+                      <h1 className="mt-3 text-3xl font-semibold tracking-tight text-text-primary sm:text-4xl">
+                        Placement Readiness
+                      </h1>
+                      <p className="mt-2 text-sm text-text-secondary">
+                        Know where you stand and what to practice next.
+                      </p>
+                      <div className="mt-5 flex flex-wrap gap-2">
+                        <span className="inline-flex items-center gap-2 rounded-pill border border-border-strong bg-bg-secondary/70 px-3 py-2 text-[11px] text-text-secondary">
+                          <TrendingUp size={13} className="text-accent-secondary" />
+                          Skills assessed <strong className="font-mono text-text-primary">{gap?.gaps.length ?? 0}</strong>
+                        </span>
+                        <span className="inline-flex items-center gap-2 rounded-pill border border-border-strong bg-bg-secondary/70 px-3 py-2 text-[11px] text-text-secondary">
+                          <Target size={13} className="text-accent-warning" />
+                          Priority gaps <strong className="font-mono text-text-primary">{criticalCount}</strong>
+                        </span>
+                        <span className="inline-flex items-center gap-2 rounded-pill border border-border-strong bg-bg-secondary/70 px-3 py-2 text-[11px] text-text-secondary">
+                          <CheckCircle2 size={13} className="text-accent-success" />
+                          Tasks done <strong className="font-mono text-text-primary">{roadmap ? `${roadmap.tasks_completed}/${roadmap.tasks_total}` : "0/0"}</strong>
+                        </span>
+                      </div>
+                    </div>
+                    <div className="relative mx-auto flex h-40 w-40 shrink-0 items-center justify-center sm:mr-3 sm:h-44 sm:w-44">
+                      <svg viewBox="0 0 120 120" className="absolute inset-0 h-full w-full -rotate-90" role="img" aria-label={`${gap?.overall_readiness ?? 0}% readiness`}>
+                        <circle cx="60" cy="60" r="48" fill="none" stroke="var(--bg-surface)" strokeWidth="7" />
+                        <circle
+                          cx="60"
+                          cy="60"
+                          r="48"
+                          fill="none"
+                          stroke="var(--accent-secondary)"
+                          strokeWidth="7"
+                          strokeLinecap="round"
+                          strokeDasharray={`${(Math.max(0, Math.min(100, gap?.overall_readiness ?? 0)) / 100) * 301.6} 301.6`}
+                        />
+                      </svg>
+                      <div className="text-center">
+                        <p className="font-mono text-4xl font-semibold tracking-tight text-text-primary">{gap?.overall_readiness ?? 0}%</p>
+                        <p className="mt-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-muted">Ready</p>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                <div className="mt-4 grid items-start gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+                  <section className="surface-card p-4 sm:p-5" aria-label="Skill gap overview">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border-subtle bg-bg-secondary text-accent-secondary">
+                          <TrendingUp size={16} />
+                        </span>
+                        <div>
+                          <h2 className="text-sm font-semibold text-text-primary">Skill Gap Overview</h2>
+                          <p className="mt-1 text-xs text-text-muted">See where you’re strong and where to focus.</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void recompute()}
+                        disabled={recomputing || selectedIds.length === 0}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-border-subtle px-2.5 py-1.5 text-[10px] text-text-muted hover:text-text-primary disabled:opacity-50"
+                      >
+                        <RefreshCw size={12} className={recomputing ? "animate-spin" : ""} />
+                        {recomputing ? "Updating" : "Refresh"}
+                      </button>
+                    </div>
+                    <div className="mt-4 inline-flex rounded-pill border border-border-subtle bg-bg-base p-0.5">
+                      {(["all", "focus"] as const).map((filter) => (
+                        <button
+                          key={filter}
+                          type="button"
+                          onClick={() => setSkillFilter(filter)}
+                          className={`rounded-pill px-3 py-1.5 text-[10px] font-medium capitalize transition-colors ${
+                            skillFilter === filter ? "bg-bg-surface text-text-primary" : "text-text-muted hover:text-text-secondary"
+                          }`}
+                        >
+                          {filter === "all" ? "All skills" : "Focus areas"}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="mt-3">
+                      {visibleGaps.length ? visibleGaps.map((item) => {
+                        const meta = SEVERITY_META[item.severity];
+                        return (
+                          <div key={item.skill} className="grid gap-2 border-b border-border-subtle py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_minmax(150px,0.65fr)_auto_auto] sm:items-center sm:gap-3">
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-medium text-text-primary" title={item.skill}>{item.skill}</p>
+                              <p className="mt-1 truncate text-[10px] text-text-muted" title={item.reason}>{item.reason}</p>
+                            </div>
+                            <div className="h-1.5 overflow-hidden rounded-pill bg-bg-surface">
+                              <motion.div
+                                initial={reduceMotion ? false : { width: 0 }}
+                                animate={{ width: `${Math.max(0, Math.min(100, item.proficiency))}%` }}
+                                transition={{ duration: 0.6, ease: easeOutProfessional }}
+                                className="h-full rounded-pill"
+                                style={{ backgroundColor: meta.color }}
+                              />
+                            </div>
+                            <span className="font-mono text-[11px] text-text-secondary">{item.proficiency}%</span>
+                            <span className="inline-flex w-fit items-center gap-1.5 rounded-pill border border-border-subtle bg-bg-secondary px-2 py-1 text-[9px] font-medium" style={{ color: meta.color }}>
+                              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: meta.color }} />
+                              {meta.label}
+                            </span>
+                          </div>
+                        );
+                      }) : (
+                        <div className="py-8 text-center">
+                          <p className="text-sm font-medium text-text-primary">
+                            {gap?.gaps.length ? "No focus areas — you’re on track." : "No skill analysis yet"}
+                          </p>
+                          <p className="mt-1 text-xs text-text-muted">
+                            {gap?.gaps.length ? "Switch to all skills to see your full assessment." : "Complete onboarding to assess your skills against target roles."}
+                          </p>
+                          {!gap?.gaps.length ? <Link href="/onboarding" className="btn-primary mt-4">Start onboarding <ArrowRight size={14} /></Link> : null}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+
+                  <section className="surface-card p-4 sm:p-5" aria-label="7-day roadmap">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3">
+                        <span className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border-subtle bg-bg-secondary text-accent-secondary">
+                          <CalendarDays size={16} />
+                        </span>
+                        <div>
+                          <h2 className="text-sm font-semibold text-text-primary">Your 7-Day Roadmap</h2>
+                          <p className="mt-1 text-xs text-text-muted">{roadmapRange}</p>
+                        </div>
+                      </div>
+                      {roadmap ? (
+                        <span className="rounded-pill border border-border-subtle bg-bg-secondary px-2.5 py-1 text-[10px] font-semibold text-accent-success">
+                          {roadmap.tasks_completed}/{roadmap.tasks_total} done
+                        </span>
+                      ) : null}
+                    </div>
+                    {roadmap ? (
+                      <div className="mt-3">
+                        {roadmapDays.map(({ day, tasks, complete, minutes, title }) => {
+                          const isNext = day === nextTaskDay;
+                          return (
+                            <div key={day} className={`relative flex gap-3 border-l pb-3 pl-3 last:border-l-transparent last:pb-0 ${isNext ? "border-accent-secondary" : "border-border-subtle"}`}>
+                              <span className={`absolute -left-[7px] top-1 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border-2 ${complete ? "border-accent-success bg-accent-success" : isNext ? "border-accent-secondary bg-bg-elevated" : "border-border-strong bg-bg-base"}`}>
+                                {complete ? <CheckCircle2 size={9} className="text-bg-base" /> : null}
+                              </span>
+                              <div className={`min-w-0 flex-1 rounded-lg px-2 py-1.5 ${isNext ? "border border-accent-primary/40 bg-bg-secondary" : ""}`}>
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className={`text-[9px] font-semibold uppercase tracking-wider ${isNext ? "text-accent-light" : "text-text-muted"}`}>
+                                    Day {day}{isNext ? " · Up next" : ""}
+                                  </p>
+                                  {tasks.length ? <span className="shrink-0 text-[10px] text-text-muted">{minutes}m {complete ? <CheckCircle2 size={12} className="ml-1 inline text-accent-success" /> : null}</span> : null}
+                                </div>
+                                <p className="mt-0.5 truncate text-[11px] text-text-secondary" title={tasks.map((task) => task.title).join(" · ")}>
+                                  {tasks.length ? title : "No task scheduled"}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="py-8 text-center">
+                        <p className="text-sm text-text-secondary">No roadmap yet. Generate a plan from your skill gaps.</p>
+                        <Link href="/plan" className="btn-primary mt-4">Open My Plan <ArrowRight size={14} /></Link>
+                      </div>
+                    )}
+                    {roadmap ? <Link href="/plan" className="mt-4 inline-flex items-center gap-1 text-xs font-medium text-accent-light hover:text-text-primary">View full plan <ArrowRight size={13} /></Link> : null}
+                  </section>
+                </div>
+
+                <section className="surface-card mt-4 flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5" aria-label="AI mentor insight">
+                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-bg-secondary text-accent-secondary">
+                    <Sparkles size={18} />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-sm font-semibold text-text-primary">AI Mentor Insight</h2>
+                      <span className="badge border-border-subtle bg-bg-secondary text-text-muted">{gap?.method === "gemini" ? "Gemini" : "Local estimate"}</span>
+                    </div>
+                    <p className="mt-1 text-xs leading-5 text-text-secondary">
+                      {gap?.summary || "Complete your profile to get a personalized practice recommendation."}
+                    </p>
+                  </div>
+                  <Link href="/chat" className="btn-secondary shrink-0 !px-3.5 !py-2 text-xs">
+                    Ask AI Mentor <ArrowRight size={13} />
+                  </Link>
+                </section>
+              </>
+            )}
 
       {/* Company knowledge base & custom JD */}
       <motion.section
@@ -688,7 +838,7 @@ export default function DashboardContent() {
                     Interview score trend
                   </p>
                   {report.interview_trend.length > 0 ? (
-                    <div className="mt-3 h-[180px] w-full">
+                    <div className="mt-3 h-[180px] w-full overflow-hidden">
                       <ResponsiveContainer width="100%" height="100%">
                         <LineChart
                           data={report.interview_trend.map((pt, i) => ({
@@ -745,6 +895,9 @@ export default function DashboardContent() {
           ) : null}
         </section>
       ) : null}
-    </main>
+          </main>
+        </div>
+      </div>
+    </div>
   );
 }

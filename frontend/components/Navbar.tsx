@@ -57,6 +57,8 @@ export function Navbar() {
     return pathname?.startsWith(href);
   };
 
+  if (pathname === "/dashboard") return null;
+
   return (
     <header className="sticky top-0 z-50 border-b border-border-subtle bg-[rgba(7,24,45,0.82)] backdrop-blur-md">
       <div className="section-container">
