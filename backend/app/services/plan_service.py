@@ -119,6 +119,7 @@ def _planner_context(db: Session, user: models.User) -> dict[str, Any]:
         "user_name": user.name or "Candidate",
         "target_companies": companies,
         "gaps": gaps,
+        "overall_readiness": float(gap_resp.overall_readiness) if gap_resp else None,
         "profile_summary": profile_summary[:1200],
     }
 

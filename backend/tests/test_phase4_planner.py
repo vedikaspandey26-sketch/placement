@@ -9,7 +9,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from app.agents.planner_agent import planner_graph
+from app.agents.planner_agent import GeneratedPlanPayload, planner_graph
 from app.db import models
 from app.db.database import Base, get_db
 from app.main import app
@@ -194,6 +194,82 @@ def test_langgraph_generate_and_conditional_replan():
         assert low_quiz["needs_replan"] is True
         assert low_quiz["status"] == "replanned"
         assert "below 70%" in low_quiz["replan_reason"]
+
+
+def test_low_readiness_system_design_plan_is_foundational_and_paced():
+    payload = GeneratedPlanPayload.model_validate(_fake_plan_payload("Unrelated advanced topic"))
+    state = {
+        "user_id": 17,
+        "overall_readiness": 42,
+        "target_companies": ["Amazon"],
+        "gaps": [
+            {"skill": "System Design", "proficiency": 35, "severity": "critical", "reason": "Needs fundamentals."},
+            {"skill": "Data Structures & Algorithms", "proficiency": 45, "severity": "moderate", "reason": "Keep practicing."},
+        ],
+    }
+
+    with patch("app.agents.planner_agent.generate_structured", return_value=payload) as generate:
+        result = planner_graph.invoke(state)
+
+    assert result["method"] == "gemini"
+    assert "A bad sequence" in generate.call_args.kwargs["prompt"]
+    assert "Overall readiness: 42.0" in generate.call_args.kwargs["prompt"]
+
+    tasks_by_day = {
+        day: [task for task in result["tasks"] if task["day"] == day]
+        for day in range(1, 8)
+    }
+    assert [tasks_by_day[day][0]["title"].split(":", 1)[0] for day in range(1, 8)] == [
+        "Client-Server Fundamentals",
+        "Scaling Basics",
+        "Caching",
+        "Load Balancing",
+        "Rate Limiter",
+        "Database Sharding",
+        "Database Sharding",
+    ]
+    expected_foundations = [
+        "Client-Server Fundamentals",
+        "Scaling Basics",
+        "Caching",
+    ]
+    for day, topic in enumerate(expected_foundations, start=1):
+        day_tasks = tasks_by_day[day]
+        assert len(day_tasks) <= 2
+        assert all(task["task_type"] == "SystemDesign" for task in day_tasks)
+        assert all(topic in task["title"] for task in day_tasks)
+        assert sum(task["est_minutes"] for task in day_tasks) <= 45
+    assert all("Rate Limiter" not in task["title"] for task in tasks_by_day[2])
+    assert all("Database Sharding" not in task["title"] for day in range(1, 4) for task in tasks_by_day[day])
+
+
+def test_dsa_plan_keeps_prerequisites_in_order():
+    payload = GeneratedPlanPayload.model_validate(_fake_plan_payload("Unrelated topic"))
+    state = {
+        "user_id": 18,
+        "overall_readiness": 55,
+        "gaps": [
+            {"skill": "Data Structures & Algorithms", "proficiency": 40, "severity": "moderate", "reason": "Needs practice."},
+            {"skill": "System Design", "proficiency": 50, "severity": "moderate", "reason": "Keep learning."},
+        ],
+    }
+
+    with patch("app.agents.planner_agent.generate_structured", return_value=payload):
+        result = planner_graph.invoke(state)
+
+    topics_by_day = {
+        day: [task["title"].split(":", 1)[0] for task in result["tasks"] if task["day"] == day]
+        for day in range(1, 8)
+    }
+    assert [topics_by_day[day][0] for day in range(1, 7)] == [
+        "Arrays",
+        "Strings & Hashing",
+        "Two Pointers",
+        "Sliding Window",
+        "Recursion",
+        "Trees",
+    ]
+    assert topics_by_day[7] == ["Graphs", "Dynamic Programming"]
 
 
 def test_plan_generate_toggle_quiz_and_verify_endpoints(client, ephemeral_chroma):

@@ -17,12 +17,55 @@ QUIZ_REPLAN_THRESHOLD = 70.0
 
 TaskType = Literal["DSA", "SystemDesign", "Behavioral", "Core"]
 
+LEARNING_PATHS: dict[TaskType, tuple[str, ...]] = {
+    "DSA": (
+        "Arrays",
+        "Strings & Hashing",
+        "Two Pointers",
+        "Sliding Window",
+        "Recursion",
+        "Trees",
+        "Graphs",
+        "Dynamic Programming",
+    ),
+    "SystemDesign": (
+        "Client-Server Fundamentals",
+        "Scaling Basics",
+        "Caching",
+        "Load Balancing",
+        "Rate Limiter",
+        "Database Sharding",
+    ),
+    "Core": (
+        "Programming Fundamentals",
+        "Data Types & Control Flow",
+        "Functions & Complexity",
+        "Object-Oriented Basics",
+        "SQL Fundamentals",
+        "Operating Systems Basics",
+        "Networking Basics",
+    ),
+    "Behavioral": (
+        "STAR Framework",
+        "Situation & Task",
+        "Action & Ownership",
+        "Results & Metrics",
+        "Project Storytelling",
+        "Conflict & Teamwork",
+        "Mock Interview Reflection",
+    ),
+}
+
+LOW_READINESS_DAILY_MINUTES = (45, 45, 45, 50, 60, 70, 80)
+STANDARD_DAILY_MINUTES = (60, 65, 70, 75, 80, 85, 90)
+
 
 class PlannerState(TypedDict, total=False):
     user_id: int
     user_name: str
     target_companies: list[str]
     gaps: list[dict[str, Any]]
+    overall_readiness: float | None
     profile_summary: str
     action: Literal["generate", "verify"]
     current_plan_id: int | None
@@ -108,7 +151,11 @@ Generate a focused, realistic 7-day preparation plan grounded in the candidate's
 Rules:
 - Cover every day from day 1 through day 7 with 2 tasks per day (14 tasks total), prioritizing critical gaps early in the week.
 - Use only these task_type values: DSA, SystemDesign, Behavioral, Core.
-- Keep est_minutes realistic between 25 and 60 minutes per task.
+- Keep est_minutes realistic between 15 and 60 minutes per task.
+- Follow prerequisite order without skipping ahead. DSA order: Arrays -> Strings/Hashing -> Two Pointers -> Sliding Window -> Recursion -> Trees -> Graphs -> Dynamic Programming. System Design order: Client-Server fundamentals -> Scaling basics -> Caching -> Load Balancing -> Rate Limiter -> Database Sharding. For DSA, only introduce Dynamic Programming as the second task on day 7 after Graphs; reserve day 7 for a sharding review after the System Design sequence.
+- Keep each day's tasks on one connected topic; the second task should practice or briefly review that day's topic. Do not mix unrelated advanced topics on the same day.
+- If any skill gap is critical or overall readiness is below 60%, make days 1-3 foundational only, use at most 2 tasks per day, and keep total study time at or below 45 minutes per day. Gradually increase daily study time after day 3.
+- A good sequence is DSA Day 1 Arrays, Day 2 Strings/Hashing, Day 3 Two Pointers, or System Design Day 1 Client-Server, Day 2 Scaling basics, Day 3 Caching. A bad sequence is Day 1 Two-Pointer Array Patterns followed by Day 2 Horizontal vs Vertical Scaling plus a Distributed Rate Limiter.
 - Make titles crisp and actionable (no vague filler).
 - resource_query should be a targeted search phrase (e.g. "system design rate limiter interview").
 - Include 5 concise multiple-choice quiz questions (id: "q1".."q5") testing the candidate's top gap skills. Each question must have exactly 4 distinct options, a valid correct_index (0-3), and a 1-2 sentence explanation.
@@ -121,7 +168,8 @@ Build a calmer, higher-focus recovery 7-day plan that gets them back on track wi
 
 Rules:
 - Cover every day from day 1 through day 7 with 2 focused tasks per day (14 tasks total).
-- Reduce cognitive load: keep est_minutes between 20 and 45 minutes per task.
+- Reduce cognitive load and follow the candidate's prerequisite topic sequence; use at most 2 tasks per day and keep low-readiness daily totals at or below 45 minutes for the first 3 days.
+- Keep the two tasks for each day on one connected topic; do not jump to advanced distributed design before fundamentals.
 - Acknowledge completed tasks conceptually and avoid repeating mastered items.
 - Reinforce any incomplete high-priority tasks and weak topics surfaced by the quiz/gap data.
 - Use only these task_type values: DSA, SystemDesign, Behavioral, Core.
@@ -216,6 +264,113 @@ def _task_type_for_skill(skill: str) -> TaskType:
     return "DSA"
 
 
+def _effective_readiness(gaps: list[dict[str, Any]], overall_readiness: float | None) -> float | None:
+    if overall_readiness is not None:
+        return float(overall_readiness)
+    proficiencies = [
+        float(gap["proficiency"])
+        for gap in gaps
+        if isinstance(gap.get("proficiency"), (int, float))
+    ]
+    return sum(proficiencies) / len(proficiencies) if proficiencies else None
+
+
+def _has_low_readiness(gaps: list[dict[str, Any]], overall_readiness: float | None) -> bool:
+    return any(str(gap.get("severity", "")).lower() == "critical" for gap in gaps) or (
+        (readiness := _effective_readiness(gaps, overall_readiness)) is not None and readiness < 60
+    )
+
+
+def _focus_gap(gaps: list[dict[str, Any]]) -> dict[str, Any] | None:
+    if not gaps:
+        return None
+    severity_rank = {"critical": 0, "moderate": 1, "strong": 2}
+    return min(
+        gaps,
+        key=lambda gap: (
+            severity_rank.get(str(gap.get("severity", "")).lower(), 3),
+            float(gap.get("proficiency", 100)),
+        ),
+    )
+
+
+def _focus_task_type(gaps: list[dict[str, Any]]) -> TaskType:
+    focus_gap = _focus_gap(gaps)
+    return _task_type_for_skill(str(focus_gap.get("skill", "Data Structures & Algorithms"))) if focus_gap else "DSA"
+
+
+def _constrain_learning_plan(
+    payload: GeneratedPlanPayload,
+    gaps: list[dict[str, Any]],
+    companies: list[str],
+    overall_readiness: float | None,
+) -> GeneratedPlanPayload:
+    """Replace topic jumps with a prerequisite-ordered, paced seven-day scaffold."""
+    task_type = _focus_task_type(gaps)
+    learning_path = LEARNING_PATHS[task_type]
+    low_readiness = _has_low_readiness(gaps, overall_readiness)
+    daily_minutes = LOW_READINESS_DAILY_MINUTES if low_readiness else STANDARD_DAILY_MINUTES
+    focus_gap = _focus_gap(gaps)
+    focus_skill = str(focus_gap.get("skill", learning_path[0])) if focus_gap else learning_path[0]
+    company_label = ", ".join(companies) if companies else "your target roles"
+    constrained_tasks: list[GeneratedTask] = []
+
+    for day in range(1, 8):
+        day_topic_index = min(day - 1, len(learning_path) - 1)
+        day_topic = learning_path[day_topic_index]
+        topics = [day_topic, day_topic]
+        if task_type == "DSA" and day == 7:
+            topics[1] = learning_path[-1]
+
+        total_minutes = daily_minutes[day - 1]
+        first_minutes = min(60, max(30, (total_minutes * 2 + 2) // 3))
+        task_minutes = (first_minutes, total_minutes - first_minutes)
+        previous_topic = learning_path[max(0, day_topic_index - 1)] if day > 1 else None
+
+        for slot, topic in enumerate(topics):
+            if topic == "Dynamic Programming":
+                title = "Dynamic Programming: introduce states and transitions"
+                description = (
+                    "After graph traversal, preview dynamic programming by identifying a state, base case, "
+                    "and transition in one small sequence problem."
+                )
+            elif slot == 0:
+                title = f"{topic}: learn the core concepts"
+                prerequisite = f" Build on {previous_topic}." if previous_topic else " Start with the basic vocabulary and mental model."
+                description = (
+                    f"Study the foundations of {topic} for your {focus_skill} gap.{prerequisite} "
+                    f"Use a simple example relevant to {company_label}."
+                )
+            else:
+                title = f"{topic}: guided practice and recap"
+                description = (
+                    f"Apply today's {topic} concepts in one focused exercise, explain each decision aloud, "
+                    "and write a short recap before moving to the next prerequisite."
+                )
+                if day == 7 and task_type == "SystemDesign":
+                    description = (
+                        "Review how database sharding builds on earlier scaling, caching, load-balancing, "
+                        "and rate-limiting fundamentals using one small design scenario."
+                    )
+
+            constrained_tasks.append(
+                GeneratedTask(
+                    day=day,
+                    title=title,
+                    description=description,
+                    task_type=task_type,
+                    est_minutes=task_minutes[slot],
+                    resource_query=f"{topic} fundamentals and interview practice",
+                )
+            )
+
+    return GeneratedPlanPayload(
+        summary=payload.summary,
+        tasks=constrained_tasks,
+        quiz=payload.quiz,
+    )
+
+
 def _heuristic_plan(
     gaps: list[dict[str, Any]],
     companies: list[str],
@@ -275,7 +430,7 @@ def _heuristic_plan(
 
 def _format_tasks(tasks: list[GeneratedTask]) -> list[dict[str, Any]]:
     formatted: list[dict[str, Any]] = []
-    for task in sorted(tasks, key=lambda t: (t.day, t.title)):
+    for task in sorted(tasks, key=lambda t: t.day):
         formatted.append(
             {
                 "day": int(task.day),
@@ -299,9 +454,11 @@ def _format_quiz(quiz: list[GeneratedQuizQuestion], gaps: list[dict[str, Any]]) 
 def _context_block(state: PlannerState) -> str:
     companies = state.get("target_companies") or []
     gaps = state.get("gaps") or []
+    readiness = _effective_readiness(gaps, state.get("overall_readiness"))
     return (
         f"Candidate: {state.get('user_name') or 'Candidate'}\n"
         f"Target companies: {', '.join(companies) if companies else 'General Software Engineering'}\n"
+        f"Overall readiness: {readiness if readiness is not None else 'unknown'}\n"
         f"Profile summary: {state.get('profile_summary') or 'No extra summary provided.'}\n"
         f"Ranked skill gaps:\n{json.dumps(gaps, ensure_ascii=False, indent=2)}"
     )
@@ -311,6 +468,7 @@ def generate_plan_node(state: PlannerState) -> PlannerState:
     """Generate a personalized 7-day plan + checkpoint quiz via Gemini."""
     gaps = state.get("gaps") or []
     companies = state.get("target_companies") or []
+    overall_readiness = state.get("overall_readiness")
     prompt = GENERATE_PLAN_PROMPT + "\n\nCANDIDATE CONTEXT\n" + _context_block(state)
     method = "gemini"
     try:
@@ -325,6 +483,7 @@ def generate_plan_node(state: PlannerState) -> PlannerState:
         payload = _heuristic_plan(gaps, companies, is_replan=False)
         method = "heuristic"
 
+    payload = _constrain_learning_plan(payload, gaps, companies, overall_readiness)
     return {
         "plan_summary": payload.summary.strip(),
         "tasks": _format_tasks(payload.tasks),
@@ -374,6 +533,7 @@ def replan_node(state: PlannerState) -> PlannerState:
     """Generate a lighter, gap-focused recovery plan when progress or quiz scores drop."""
     gaps = state.get("gaps") or []
     companies = state.get("target_companies") or []
+    overall_readiness = state.get("overall_readiness")
     current_tasks = state.get("current_tasks") or []
     done_titles = [t.get("title", "") for t in current_tasks if t.get("is_done")]
     pending_titles = [t.get("title", "") for t in current_tasks if not t.get("is_done")]
@@ -404,6 +564,7 @@ def replan_node(state: PlannerState) -> PlannerState:
         payload = _heuristic_plan(gaps, companies, is_replan=True, replan_reason=replan_reason)
         method = "heuristic"
 
+    payload = _constrain_learning_plan(payload, gaps, companies, overall_readiness)
     return {
         "plan_summary": payload.summary.strip(),
         "tasks": _format_tasks(payload.tasks),
