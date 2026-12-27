@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { motion, useReducedMotion } from "framer-motion";
 import {
@@ -95,36 +95,50 @@ export default function PlanPage() {
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [quizSubmitting, setQuizSubmitting] = useState(false);
   const [quizResult, setQuizResult] = useState<QuizSubmitResponse | null>(null);
+  const planLoadId = useRef(0);
 
   const notify = useCallback((tone: ToastTone, message: string) => {
     setToast({ tone, message });
   }, []);
 
   const loadPlan = useCallback(async () => {
+    const requestId = ++planLoadId.current;
     setLoading(true);
     setError(null);
+    setMe(null);
+    setPlan(null);
+    setSelectedDay(null);
+    setQuizOpen(false);
+    setAnswers({});
+    setQuizResult(null);
     try {
       const identity = await api.get<Me>("/api/auth/me");
+      if (requestId !== planLoadId.current) return;
       setMe(identity);
       try {
         const data = await api.get<PlanOut>(`/api/plan/${identity.id}`);
-        setPlan(data);
+        if (requestId === planLoadId.current) setPlan(data);
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) {
-          setPlan(null);
+          if (requestId === planLoadId.current) setPlan(null);
         } else {
           throw err;
         }
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not load your 7-day plan.");
+      if (requestId === planLoadId.current) {
+        setError(e instanceof Error ? e.message : "Could not load your 7-day plan.");
+      }
     } finally {
-      setLoading(false);
+      if (requestId === planLoadId.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     void loadPlan();
+    return () => {
+      planLoadId.current += 1;
+    };
   }, [loadPlan]);
 
   const handleGenerate = async () => {
