@@ -60,17 +60,20 @@ async def handle_unexpected_error(request, exc: Exception):
     return JSONResponse(
         status_code=500,
         content={"detail": "An unexpected server error occurred.", "request_id": request_id},
+        headers={"X-Request-ID": request_id},
     )
 
 
 @app.exception_handler(RequestValidationError)
 async def handle_validation_error(request, exc: RequestValidationError):
+    request_id = getattr(request.state, "request_id", "unknown")
     return JSONResponse(
         status_code=422,
         content={
             "detail": jsonable_encoder(exc.errors()),
-            "request_id": getattr(request.state, "request_id", "unknown"),
+            "request_id": request_id,
         },
+        headers={"X-Request-ID": request_id},
     )
 
 
